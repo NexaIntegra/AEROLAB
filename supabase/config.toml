@@ -5,3 +5,7 @@ site_url = "http://localhost:5173"
 enable_confirmations = false
 [functions.aerolab-admin]
 verify_jwt = false
+
+[inbucket]
+enabled = false
+port = 55324

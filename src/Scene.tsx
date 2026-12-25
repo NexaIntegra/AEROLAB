@@ -72,7 +72,7 @@ export function Scene({p,asset,pick,active}:{p:Project,asset?:Asset,pick:(k:Part
  return <group key={k} onClick={ev=>{if(ev.delta<4){ev.stopPropagation();pick(k)}}}>
  {k==='Import'&&asset&&m?<group scale={m.scale} position={[m.x,m.y,m.z]} rotation={[m.roll*rad,m.yaw*rad,m.pitch*rad]}><primitive object={asset.obj}/></group>:shape(p,k)}</group>
  }),[p,asset,pick])
- return <div className="stage"><Canvas camera={{position:[-28,16,29],fov:38}} gl={{antialias:true}}>
+ return <div className="stage"><Canvas camera={{position:[-28,16,29],fov:38}} gl={{antialias:true,preserveDrawingBuffer:true}}>
  <hemisphereLight args={['#e8f4ff','#8797ba',1.75]}/><directionalLight position={[-10,18,9]} intensity={2.2}/><directionalLight position={[5,2,-8]} color="#94c7ff" intensity={2}/>
  {grid&&<Grid infiniteGrid position={[0,-4,0]} sectionSize={5} cellColor="#394961" sectionColor="#516785" fadeDistance={85}/>}
  <OrbitControls makeDefault/>

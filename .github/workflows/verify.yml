@@ -26,7 +26,7 @@ jobs:
         with:
           version: latest
       - run: npm install
-      - run: supabase start -x studio,imgproxy,realtime,logflare,vector,supavisor,inbucket,postgres-meta > /dev/null
+      - run: supabase start -x studio,imgproxy,realtime,logflare,vector,supavisor,postgres-meta > /dev/null
       - run: |
           supabase functions serve aerolab-admin > /tmp/aero-edge.log 2>&1 &
           set -a
@@ -36,4 +36,4 @@ jobs:
             if [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API_URL/functions/v1/aerolab-admin")" = 401 ]; then break; fi
             sleep 2
           done
-          node tests/accounts.mjs
+          node tests/accounts.integration.js

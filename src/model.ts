@@ -8,7 +8,7 @@ export const defaults={
  Import:{scale:1,x:0,y:0,z:0,roll:0,pitch:0,yaw:0}
 }
 export type Part=keyof typeof defaults
-export type Project={id:string,name:string,date:number,parts:Partial<typeof defaults>,files:File[],profiles:Record<string,Pair[]>}
+export type Project={created?:number,description?:string,remote?:{filename:string,slot:number}[],preview?:string,id:string,name:string,date:number,parts:Partial<typeof defaults>,files:File[],profiles:Record<string,Pair[]>}
 export const fresh=():Project=>({id:crypto.randomUUID(),name:'Untitled aircraft',date:Date.now(),parts:{},files:[],profiles:{}})
 export const profiles=['0010','0012','2412','2415','4412','4415']
 export const section=(p:Project,key:string)=>p.profiles[key]??naca(key)
