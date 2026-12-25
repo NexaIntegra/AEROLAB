@@ -2,6 +2,7 @@ import {useState,useEffect,type ReactNode} from 'react'
 import {db,checked,admin} from './cloud'
 import type {User} from '@supabase/supabase-js'
 import type {Project} from './model'
+import {design} from './design'
 
 export function Session({children}:{children:(u:User|null)=>ReactNode}){
  const [user,set]=useState<User|null|undefined>(db?undefined:null)
@@ -68,7 +69,7 @@ export function Admin({refresh}:{refresh:()=>void}){
  async function request(action:string,value=''){
  wait(true);tell('')
  try{const r=await admin(action,value)
- if(action==='test')tell(r.connected?'Connected to Meshy':'Connection failed · HTTP '+r.status)
+ if(action==='test')tell(r.connected?'Connection verified':'Connection failed · HTTP '+r.status)
  else{update(r);refresh();if(action!=='status')tell('Settings updated')}
  }catch(e){tell(String(e))}finally{wait(false)}
  }
@@ -76,21 +77,24 @@ export function Admin({refresh}:{refresh:()=>void}){
  return <main><small>ADMINISTRATOR</small><h1>Control panel</h1><p role="status">{message}</p>{info&&<div className="split"><article><h2>{info.users} pilots · {info.projects} aircraft</h2><p>Only AEROLAB workspaces are counted.</p>
  <form onSubmit={e=>{e.preventDefault();request('announcement',String(new FormData(e.currentTarget).get('text')))}}><label>Hangar announcement</label><textarea name="text" maxLength={180} defaultValue={info.announcement}/><button disabled={busy}>Save announcement</button></form></article>
  <article><small>AI &amp; API SETTINGS</small><h2>Generation provider</h2>
- <select value={info.provider} disabled={busy} onChange={e=>request('provider',e.target.value)}><option value="off">Disabled</option><option value="meshy">Meshy</option></select>
+ <select value={info.provider} disabled={busy} onChange={e=>request('provider',e.target.value)}><option value="off">Disabled</option><option value="gemini">Gemini</option><option value="meshy">Meshy</option></select>
  <p>{info.configured?'Stored in Vault':'No key configured'} · Generation is admin-only and may use credits.</p>
  <form onSubmit={e=>{e.preventDefault();const input=e.currentTarget.elements.namedItem('credential') as HTMLInputElement;const value=input.value.trim();input.value='';request('save',value)}}>
- <input name="credential" type="password" placeholder="Meshy API key" required minLength={8} maxLength={500} autoComplete="off"/>
+ <input name="credential" type="password" placeholder={(info.provider==='meshy'?'Meshy':'Gemini')+' API key'} required minLength={8} maxLength={500} autoComplete="off"/>
  <button disabled={busy}>{info.configured?'Replace key':'Save key'}</button></form>
  <button disabled={busy||!info.configured||info.provider==='off'} onClick={()=>request('test')}>Test connection</button><button disabled={busy||!info.configured} onClick={()=>confirm('Remove the stored API key?')&&request('remove')}>Remove key</button></article></div>}</main>
 }
-export function Generator({generated}:{generated:(files:File[])=>Promise<void>}){
- const [busy,wait]=useState(false),[message,tell]=useState('')
- return <main><article><h2>Generate with Meshy</h2><p>Admin only · a request can spend credits. Keep this tab open while the mesh is created.</p>
+export function Generator({generated,designed}:{generated:(files:File[])=>Promise<void>,designed:(d:ReturnType<typeof design>)=>void}){
+ const [busy,wait]=useState(false),[message,tell]=useState(''),[provider,choose]=useState('')
+ useEffect(()=>{admin('status').then(r=>choose(r.provider)).catch(e=>tell(String(e)))},[])
+ const gemini=provider==='gemini'
+ return <main><article><h2>Generate with {gemini?'Gemini':'Meshy'}</h2><p>{gemini?'Describe an aircraft. Gemini assembles it from editable parts.':provider==='off'?'Choose a provider and save its key in the Admin tab first.':'Admin only · a request can spend credits. Keep this tab open while the mesh is created.'}</p>
  <form onSubmit={async e=>{
  e.preventDefault();const prompt=String(new FormData(e.currentTarget).get('prompt'))
- if(!confirm('Send this prompt to Meshy and use credits?'))return
+ if(!confirm('Send this prompt to '+(gemini?'Gemini':'Meshy')+'? It may use credits.'))return
  wait(true);tell('Sending…')
  try{
+ if(gemini){designed(design((await admin('design',prompt)).design));return}
  const {task}=await admin('generate',prompt)
  for(let i=0;i<120;i++){
  await new Promise(resolve=>setTimeout(resolve,6000))
@@ -102,5 +106,5 @@ export function Generator({generated}:{generated:(files:File[])=>Promise<void>})
  }
  throw Error('Check your Meshy dashboard before retrying')
  }catch(e){tell(String(e))}finally{wait(false)}
- }}><textarea name="prompt" required maxLength={600}/><button disabled={busy}>Generate GLB</button></form><p>{message}</p></article></main>
+ }}><textarea name="prompt" required maxLength={600}/><button disabled={busy||!provider||provider==='off'}>{gemini?'Generate aircraft':'Generate GLB'}</button></form><p>{message}</p></article></main>
 }

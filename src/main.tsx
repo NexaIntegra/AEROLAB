@@ -100,7 +100,7 @@ function App({user}:{user:User|null}){
  }catch(e){error(e)}finally{wait(false)}
  }
  const current=p.parts[part],m=p.parts.Import
- const actions=[['01','Create from scratch','Build a parametric aircraft',()=>start(fresh())],['02','Generate with AI',isAdmin?'Meshy · text to model':local?'Local Meshy':'Administrator access required',()=>go('Generate')],['03','Import 3D model','STL · OBJ · GLB · GLTF · CAD',()=>input.current?.click()]] as const
+ const actions=[['01','Create from scratch','Build a parametric aircraft',()=>start(fresh())],['02','Generate with AI',isAdmin?'Gemini or Meshy · from text':local?'Local Meshy':'Administrator access required',()=>go('Generate')],['03','Import 3D model','STL · OBJ · GLB · GLTF · CAD',()=>input.current?.click()]] as const
  return <><header><b>◢　AEROLAB</b><nav>{['Hangar','Designer','Simulations',...(local?['Settings']:[]),user?'Profile':'Log in',...(isAdmin?['Admin']:[])].map(n=><button disabled={busy} className={page===n?'active':''} key={n} onClick={()=>navigate(n)}>{n}</button>)}</nav><small>{saved}</small></header>
  <input hidden ref={input} type="file" multiple accept=".stl,.obj,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,.step,.stp,.iges,.igs" onChange={e=>{importFiles(Array.from(e.target.files??[]));e.target.value=''}}/>
  {note&&<div className="notice" onClick={()=>tell('')}>{note}　×</div>}
@@ -114,7 +114,7 @@ function App({user}:{user:User|null}){
  <button onClick={async()=>{if(confirm('Delete '+q.name+'?')){try{await store.remove(q);if(q.id===p.id){set(fresh());show(undefined);back.current=[];future.current=[];mark('Draft')}update()}catch(e){error(e)}}}}>Delete</button></div></article>)}</main>:
  page==='Profile'||page==='Log in'?<main><Account user={user} before={finish} done={()=>go('Hangar')}/></main>:
  page==='Admin'&&isAdmin?<Admin refresh={refresh}/>:
- page==='Generate'&&isAdmin?<Generator generated={importFiles}/>:
+ page==='Generate'&&isAdmin?<Generator generated={importFiles} designed={d=>start({...fresh(),...d})}/>:
  page==='Settings'||page==='Generate'?<Services key={page} ai={page==='Generate'} status={status} refresh={refresh} generated={file=>importFiles([file])}/>:
  page==='Simulations'?<Lab p={p} status={status}/>:
  <div className="designer">
