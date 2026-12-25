@@ -18,3 +18,7 @@ article,.card,aside{background:#121b27;border:var(--border);border-radius:15px;p
 aside{border-radius:0;padding:18px}aside>input,textarea{width:100%;margin-bottom:12px}textarea{min-height:130px}
 hr{border:none;border-top:var(--border);margin:18px 0}label{margin:12px 0;color:#bdcce0}label input{width:45%;padding:6px 8px}label.numeric{display:grid;grid-template-columns:1fr 90px}label.numeric input{width:100%}input[type=range]{grid-column:1/-1;padding:0;margin:0;height:12px}svg{width:100%;margin-top:20px}a,summary{display:block;color:#8cbfff;margin:18px 0}td,th{padding:5px 8px;border-bottom:var(--border);font-size:12px}
 @media(max-width:780px){header{height:100px;flex-wrap:wrap;padding:8px 3%}nav{order:3;display:flex;width:100%;justify-content:space-between}nav button{font-size:12px;padding:6px;margin:0}.cards,.split{grid-template-columns:100%}.designer{grid-template-columns:100%;grid-template-rows:52% 48%;height:calc(100dvh - 100px)}aside{border-radius:18px 18px 0 0}.card h2{margin:8px 0}.card{padding:16px}main{margin:28px auto}.notice{width:92%;top:105px}.hud{top:8px}.dock{bottom:8px}article{padding:16px}}
+.preview{width:130px;height:78px;object-fit:cover;border-radius:10px}
+aside textarea{min-height:58px;margin:0;resize:vertical}
+main article{overflow-wrap:anywhere}
+@media(max-width:980px){nav{overflow-x:auto;white-space:nowrap}header small{font-size:10px;letter-spacing:0}nav button{padding:6px}}

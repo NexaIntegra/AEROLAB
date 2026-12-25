@@ -6,6 +6,6 @@ enable_confirmations = false
 [functions.aerolab-admin]
 verify_jwt = false
 
-[inbucket]
+[local_smtp]
 enabled = false
 port = 55324

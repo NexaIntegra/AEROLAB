@@ -1,6 +1,8 @@
 import {useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {set as put,values,del} from 'idb-keyval'
+import {db,workspace,admin,capture,checked} from './cloud'
+import {Session,Account,Admin,Preview,Generator} from './Accounts'
+import type {User} from '@supabase/supabase-js'
 import {call,local,type Status} from './api'
 import {Scene,type Asset} from './Scene'
 import {Lab} from './Lab'
@@ -10,20 +12,67 @@ import {load} from './imports'
 import {dat} from './profile'
 import './style.css'
 
-function App(){
+function App({user}:{user:User|null}){
+ const uid=user?.id||''
+ const [store]=useState(()=>workspace(uid))
+ const [isAdmin,authorize]=useState(false),[announcement,announce]=useState('')
+ const queue=useRef(Promise.resolve()),timer=useRef<number|undefined>(undefined),pending=useRef<Project|undefined>(undefined),failed=useRef<Project|undefined>(undefined)
+ const sceneId=useRef<string>('')
  const [page,go]=useState('Hangar'),[p,set]=useState(fresh),[part,pick]=useState<Part>('Fuselage')
  const [fleet,list]=useState<Project[]>([]),[status,connect]=useState<Status>(),[asset,show]=useState<Asset>()
  const [note,tell]=useState(''),[saved,mark]=useState('Draft'),[busy,wait]=useState(false)
  const input=useRef<HTMLInputElement>(null),back=useRef<Project[]>([]),future=useRef<Project[]>([])
  const error=(e:unknown)=>tell(String(e))
- const update=()=>values<Project>().then(v=>list(v.sort((a,b)=>b.date-a.date))).catch(error)
- const refresh=()=>{if(local)call('status').then(connect).catch(()=>connect(undefined));else tell('Local services require the Python edition.')}
- useEffect(()=>{update();if(local)refresh()},[])
- async function save(project:Project){
- mark('Saving…')
- try{await put(project.id,project);mark('Saved locally');await update()}catch(e){mark('Save failed');error(e)}
+ const update=async()=>list(await store.list())
+ const refresh=()=>{
+ if(local)call('status').then(connect).catch(()=>connect(undefined))
+ if(uid){
+ admin('status').then(()=>authorize(true)).catch(()=>authorize(false))
+ db!.from('aero_settings').select('announcement').single().then(r=>announce(r.data?.announcement||''))
  }
- function edit(next:Project,record=true){
+ }
+ useEffect(()=>{
+ async function init(){
+ if(uid)checked(await db!.from('aero_profiles').upsert({id:uid},{ignoreDuplicates:true}))
+ await update();refresh()
+ }
+ init().catch(error)
+ const unload=(ev:BeforeUnloadEvent)=>{if(pending.current||failed.current||writing.current){ev.preventDefault();ev.returnValue=''}}
+ window.addEventListener('beforeunload',unload)
+ return ()=>{window.removeEventListener('beforeunload',unload);window.clearTimeout(timer.current)}
+ },[])
+ const writing=useRef(0)
+ function flush(){
+ window.clearTimeout(timer.current)
+ const q=pending.current
+ if(!q)return queue.current
+ pending.current=undefined
+ const image=sceneId.current===q.id?capture():undefined
+ writing.current++
+ queue.current=queue.current.then(async()=>{
+ try{
+ await store.persist(q,image)
+ if(failed.current?.id===q.id)failed.current=undefined
+ if(!pending.current&&writing.current===1)mark(uid?'Saved to cloud':'Saved locally')
+ }catch(e){failed.current=q;mark('Save failed');error(e)}
+ finally{writing.current--}
+ })
+ return queue.current
+ }
+ async function finish(){
+ if(failed.current&&!pending.current)pending.current=failed.current
+ await flush()
+ if(failed.current)throw Error('Unsaved changes. Retry saving before switching workspaces.')
+ }
+ function save(q:Project){
+ if(pending.current&&pending.current.id!==q.id)flush()
+ pending.current=q;mark('Saving…');window.clearTimeout(timer.current)
+ timer.current=window.setTimeout(flush,650)
+ }
+ async function navigate(n:string){
+ try{await finish();tell('');go(n);if(n==='Hangar')await update()}catch(e){error(e)}
+ }
+  function edit(next:Project,record=true){
  if(record){back.current=[...back.current.slice(-39),p];future.current=[]}
  const q={...next,date:Date.now()};set(q);save(q)
  }
@@ -31,10 +80,10 @@ function App(){
  edit({...p,parts:{...p.parts,[part]:{...p.parts[part], [k]:v}}})
  }
  function start(q:Project,mesh?:Asset){
- tell('');back.current=[];future.current=[];show(mesh);set(q);pick(Object.keys(q.parts)[0] as Part||'Fuselage');go('Designer');save(q)
+ sceneId.current=q.id;tell('');back.current=[];future.current=[];show(mesh);set(q);pick(Object.keys(q.parts)[0] as Part||'Fuselage');go('Designer');save(q)
  }
- async function open(q:Project){
- try{wait(true);start(q,q.files.length?await load(q.files):undefined)}catch(e){error(e)}finally{wait(false)}
+ async function open(q:Project,copy=false){
+ try{wait(true);q=await store.hydrate(q);if(copy)q={...q,id:crypto.randomUUID(),name:q.name.slice(0,154)+' copy',created:Date.now(),remote:undefined};start(q,q.files.length?await load(q.files):undefined)}catch(e){error(e)}finally{wait(false)}
  }
  async function importFiles(files:File[]){
  if(!files.length)return
@@ -51,23 +100,27 @@ function App(){
  }catch(e){error(e)}finally{wait(false)}
  }
  const current=p.parts[part],m=p.parts.Import
- const actions=[['01','Create from scratch','Build a parametric aircraft',()=>start(fresh())],['02','Generate with AI','Meshy · text or image',()=>go('Generate')],['03','Import 3D model','STL · OBJ · GLB · GLTF · CAD',()=>input.current?.click()]] as const
- return <><header><b>◢　AEROLAB</b><nav>{['Hangar','Designer','Simulations','Settings'].map(n=><button disabled={busy} className={page===n?'active':''} key={n} onClick={()=>{tell('');go(n)}}>{n}</button>)}</nav><small>{saved}</small></header>
+ const actions=[['01','Create from scratch','Build a parametric aircraft',()=>start(fresh())],['02','Generate with AI',isAdmin?'Meshy · text to model':local?'Local Meshy':'Administrator access required',()=>go('Generate')],['03','Import 3D model','STL · OBJ · GLB · GLTF · CAD',()=>input.current?.click()]] as const
+ return <><header><b>◢　AEROLAB</b><nav>{['Hangar','Designer','Simulations',...(local?['Settings']:[]),user?'Profile':'Log in',...(isAdmin?['Admin']:[])].map(n=><button disabled={busy} className={page===n?'active':''} key={n} onClick={()=>navigate(n)}>{n}</button>)}</nav><small>{saved}</small></header>
  <input hidden ref={input} type="file" multiple accept=".stl,.obj,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,.step,.stp,.iges,.igs" onChange={e=>{importFiles(Array.from(e.target.files??[]));e.target.value=''}}/>
  {note&&<div className="notice" onClick={()=>tell('')}>{note}　×</div>}
- {page==='Hangar'?<main><small>DESIGN. BUILD. TEST. FLY.</small><h1>New aircraft</h1><div className="cards">
- {actions.map(([i,title,desc,click])=><button className="card" key={i} disabled={busy} onClick={click}><small>{i}　↗</small><h2>{title}</h2>{desc}</button>)}</div>
+ {page==='Hangar'?<main><small>DESIGN. BUILD. TEST. FLY.</small><h1>New aircraft</h1>{announcement&&<article>{announcement}</article>}<p>{uid?'Private workspace · '+user?.email:'Guest workspace · Log in to save new aircraft across devices.'}</p><div className="cards">
+ {actions.map(([i,title,desc,click])=><button className="card" key={i} disabled={busy||(i==='02'&&!local&&!isAdmin)} onClick={click}><small>{i}　↗</small><h2>{title}</h2>{desc}</button>)}</div>
  <p>For a multi-file GLTF, select its buffers and images together. CAD requires local Gmsh.</p>
  <div className="bar"><h2>My hangar</h2><button onClick={()=>{const {Import:_,...parts}=defaults;start({...fresh(),parts,name:'Stratus 28'})}}>＋ Sample jet</button></div>
- {!fleet.length&&<p>Projects autosave in this browser. Clearing site data removes them.</p>}
- {fleet.map(q=><article className="bar" key={q.id}><strong>{q.name}</strong><p>{Object.keys(q.parts).join(' · ')||'Empty'}　{new Date(q.date).toLocaleString()}</p>
- <div><button disabled={busy} onClick={()=>open(q)}>Open</button><button onClick={()=>open({...q,id:crypto.randomUUID(),name:q.name+' copy'})}>Duplicate</button>
- <button onClick={async()=>{if(confirm('Delete '+q.name+'?')){try{await del(q.id);if(q.id===p.id){set(fresh());show(undefined);back.current=[];future.current=[];mark('Draft')}update()}catch(e){error(e)}}}}>Delete</button></div></article>)}</main>:
+ {!fleet.length&&<p>{uid?'Your private aircraft will appear here.':'Projects autosave in this browser. Clearing site data removes them.'}</p>}
+ {fleet.map(q=><article className="bar" key={q.id}><Preview p={q} uid={uid}/><div><strong>{q.name}</strong><p>{q.description}</p></div><p>{Object.keys(q.parts).join(' · ')||'Empty'}　{new Date(q.date).toLocaleString()}</p>
+ <div><button disabled={busy} onClick={()=>open(q)}>Open</button><button onClick={()=>open(q,true)}>Duplicate</button>
+ <button onClick={async()=>{if(confirm('Delete '+q.name+'?')){try{await store.remove(q);if(q.id===p.id){set(fresh());show(undefined);back.current=[];future.current=[];mark('Draft')}update()}catch(e){error(e)}}}}>Delete</button></div></article>)}</main>:
+ page==='Profile'||page==='Log in'?<main><Account user={user} before={finish} done={()=>go('Hangar')}/></main>:
+ page==='Admin'&&isAdmin?<Admin refresh={refresh}/>:
+ page==='Generate'&&isAdmin?<Generator generated={importFiles}/>:
  page==='Settings'||page==='Generate'?<Services key={page} ai={page==='Generate'} status={status} refresh={refresh} generated={file=>importFiles([file])}/>:
  page==='Simulations'?<Lab p={p} status={status}/>:
  <div className="designer">
  <Scene p={p} asset={asset} pick={pick} active={part}/>
- <aside><input aria-label="Project name" value={p.name} onChange={ev=>edit({...p,name:ev.target.value})}/>
+ <aside><input aria-label="Project name" maxLength={160} value={p.name} onChange={ev=>edit({...p,name:ev.target.value})}/>
+ <textarea placeholder="Project description" maxLength={2000} value={p.description||''} onChange={ev=>edit({...p,description:ev.target.value})}/>
  <button disabled={!back.current.length} onClick={()=>{future.current.push(p);edit(back.current.pop()!,false)}}>↶ Undo</button>
  <button disabled={!future.current.length} onClick={()=>{back.current.push(p);edit(future.current.pop()!,false)}}>↷ Redo</button>
  <hr/><small>COMPONENTS</small><div>{(Object.keys(defaults) as Part[]).filter(k=>k!=='Import'||asset).map(k=><button key={k} className={part===k?'active':''} onClick={()=>{pick(k);if(!p.parts[k])edit({...p,parts:{...p.parts,[k]:defaults[k]}})}}>{p.parts[k]?'':'＋ '}{k}</button>)}</div>
@@ -90,4 +143,4 @@ function App(){
  </>}</aside></div>}
  </>
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+createRoot(document.getElementById('root')!).render(<Session>{user=><App key={user?.id||'guest'} user={user}/>}</Session>)

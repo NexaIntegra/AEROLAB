@@ -83,3 +83,24 @@ export function Admin({refresh}:{refresh:()=>void}){
  <button disabled={busy}>{info.configured?'Replace key':'Save key'}</button></form>
  <button disabled={busy||!info.configured||info.provider==='off'} onClick={()=>request('test')}>Test connection</button><button disabled={busy||!info.configured} onClick={()=>confirm('Remove the stored API key?')&&request('remove')}>Remove key</button></article></div>}</main>
 }
+export function Generator({generated}:{generated:(files:File[])=>Promise<void>}){
+ const [busy,wait]=useState(false),[message,tell]=useState('')
+ return <main><article><h2>Generate with Meshy</h2><p>Admin only · a request can spend credits. Keep this tab open while the mesh is created.</p>
+ <form onSubmit={async e=>{
+ e.preventDefault();const prompt=String(new FormData(e.currentTarget).get('prompt'))
+ if(!confirm('Send this prompt to Meshy and use credits?'))return
+ wait(true);tell('Sending…')
+ try{
+ const {task}=await admin('generate',prompt)
+ for(let i=0;i<120;i++){
+ await new Promise(resolve=>setTimeout(resolve,6000))
+ const r=await admin('poll',task)
+ if(r.glb){const response=await fetch(r.glb,{credentials:'omit'});if(!response.ok)throw Error('Download failed')
+ await generated([new File([await response.blob()],'Meshy.glb')]);return}
+ if(!['PENDING','IN_PROGRESS'].includes(r.status))throw Error('No downloadable mesh returned')
+ tell('Generating · '+r.progress+'%')
+ }
+ throw Error('Check your Meshy dashboard before retrying')
+ }catch(e){tell(String(e))}finally{wait(false)}
+ }}><textarea name="prompt" required maxLength={600}/><button disabled={busy}>Generate GLB</button></form><p>{message}</p></article></main>
+}

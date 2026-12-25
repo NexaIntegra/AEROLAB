@@ -6,7 +6,7 @@ import type {Project} from './model'
 const url=import.meta.env.VITE_SUPABASE_URL,key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 export const db=url&&key?.startsWith('sb_publishable_')?createClient(url,key,{auth:{storageKey:'aerolab-session-v1'}}):null
 const storage=()=>db!.storage.from('aerolab-files')
-export function checked<T>({data,error}:{data:T,error:{message:string}|null}){
+export function checked<T extends {data:unknown,error:{message:string}|null}>({data,error}:T):T["data"]{
  if(error)throw Error(error.message)
  return data
 }
