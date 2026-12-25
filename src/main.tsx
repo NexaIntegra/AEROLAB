@@ -1,0 +1,93 @@
+import {useState,useEffect,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {set as put,values,del} from 'idb-keyval'
+import {call,local,type Status} from './api'
+import {Scene,type Asset} from './Scene'
+import {Lab} from './Lab'
+import {Services} from './Services'
+import {defaults,profiles,ranges,fresh,type Part,type Project} from './model'
+import {load} from './imports'
+import {dat} from './profile'
+import './style.css'
+
+function App(){
+ const [page,go]=useState('Hangar'),[p,set]=useState(fresh),[part,pick]=useState<Part>('Fuselage')
+ const [fleet,list]=useState<Project[]>([]),[status,connect]=useState<Status>(),[asset,show]=useState<Asset>()
+ const [note,tell]=useState(''),[saved,mark]=useState('Draft'),[busy,wait]=useState(false)
+ const input=useRef<HTMLInputElement>(null),back=useRef<Project[]>([]),future=useRef<Project[]>([])
+ const error=(e:unknown)=>tell(String(e))
+ const update=()=>values<Project>().then(v=>list(v.sort((a,b)=>b.date-a.date))).catch(error)
+ const refresh=()=>{if(local)call('status').then(connect).catch(()=>connect(undefined));else tell('Local services require the Python edition.')}
+ useEffect(()=>{update();if(local)refresh()},[])
+ async function save(project:Project){
+ mark('Saving…')
+ try{await put(project.id,project);mark('Saved locally');await update()}catch(e){mark('Save failed');error(e)}
+ }
+ function edit(next:Project,record=true){
+ if(record){back.current=[...back.current.slice(-39),p];future.current=[]}
+ const q={...next,date:Date.now()};set(q);save(q)
+ }
+ function change(k:string,v:string|number){
+ edit({...p,parts:{...p.parts,[part]:{...p.parts[part], [k]:v}}})
+ }
+ function start(q:Project,mesh?:Asset){
+ tell('');back.current=[];future.current=[];show(mesh);set(q);pick(Object.keys(q.parts)[0] as Part||'Fuselage');go('Designer');save(q)
+ }
+ async function open(q:Project){
+ try{wait(true);start(q,q.files.length?await load(q.files):undefined)}catch(e){error(e)}finally{wait(false)}
+ }
+ async function importFiles(files:File[]){
+ if(!files.length)return
+ wait(true);tell('Inspecting geometry…')
+ try{
+ const source=files[0],ext=source.name.split('.').pop()!.toLowerCase()
+ if(['step','stp','iges','igs'].includes(ext)){
+ if(!status?.cad)throw Error('Install Gmsh in the local backend to convert STEP/IGES')
+ const data=await call(ext.startsWith('s')?'step':'iges',source)
+ files=[new File([data],'converted.stl')]
+ }
+ const mesh=await load(files)
+ start({...fresh(),name:source.name,files,parts:{Import:defaults.Import}},mesh)
+ }catch(e){error(e)}finally{wait(false)}
+ }
+ const current=p.parts[part],m=p.parts.Import
+ const actions=[['01','Create from scratch','Build a parametric aircraft',()=>start(fresh())],['02','Generate with AI','Meshy · text or image',()=>go('Generate')],['03','Import 3D model','STL · OBJ · GLB · GLTF · CAD',()=>input.current?.click()]] as const
+ return <><header><b>◢　AEROLAB</b><nav>{['Hangar','Designer','Simulations','Settings'].map(n=><button disabled={busy} className={page===n?'active':''} key={n} onClick={()=>{tell('');go(n)}}>{n}</button>)}</nav><small>{saved}</small></header>
+ <input hidden ref={input} type="file" multiple accept=".stl,.obj,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,.step,.stp,.iges,.igs" onChange={e=>{importFiles(Array.from(e.target.files??[]));e.target.value=''}}/>
+ {note&&<div className="notice" onClick={()=>tell('')}>{note}　×</div>}
+ {page==='Hangar'?<main><small>DESIGN. BUILD. TEST. FLY.</small><h1>New aircraft</h1><div className="cards">
+ {actions.map(([i,title,desc,click])=><button className="card" key={i} disabled={busy} onClick={click}><small>{i}　↗</small><h2>{title}</h2>{desc}</button>)}</div>
+ <p>For a multi-file GLTF, select its buffers and images together. CAD requires local Gmsh.</p>
+ <div className="bar"><h2>My hangar</h2><button onClick={()=>{const {Import:_,...parts}=defaults;start({...fresh(),parts,name:'Stratus 28'})}}>＋ Sample jet</button></div>
+ {!fleet.length&&<p>Projects autosave in this browser. Clearing site data removes them.</p>}
+ {fleet.map(q=><article className="bar" key={q.id}><strong>{q.name}</strong><p>{Object.keys(q.parts).join(' · ')||'Empty'}　{new Date(q.date).toLocaleString()}</p>
+ <div><button disabled={busy} onClick={()=>open(q)}>Open</button><button onClick={()=>open({...q,id:crypto.randomUUID(),name:q.name+' copy'})}>Duplicate</button>
+ <button onClick={async()=>{if(confirm('Delete '+q.name+'?')){try{await del(q.id);if(q.id===p.id){set(fresh());show(undefined);back.current=[];future.current=[];mark('Draft')}update()}catch(e){error(e)}}}}>Delete</button></div></article>)}</main>:
+ page==='Settings'||page==='Generate'?<Services key={page} ai={page==='Generate'} status={status} refresh={refresh} generated={file=>importFiles([file])}/>:
+ page==='Simulations'?<Lab p={p} status={status}/>:
+ <div className="designer">
+ <Scene p={p} asset={asset} pick={pick} active={part}/>
+ <aside><input aria-label="Project name" value={p.name} onChange={ev=>edit({...p,name:ev.target.value})}/>
+ <button disabled={!back.current.length} onClick={()=>{future.current.push(p);edit(back.current.pop()!,false)}}>↶ Undo</button>
+ <button disabled={!future.current.length} onClick={()=>{back.current.push(p);edit(future.current.pop()!,false)}}>↷ Redo</button>
+ <hr/><small>COMPONENTS</small><div>{(Object.keys(defaults) as Part[]).filter(k=>k!=='Import'||asset).map(k=><button key={k} className={part===k?'active':''} onClick={()=>{pick(k);if(!p.parts[k])edit({...p,parts:{...p.parts,[k]:defaults[k]}})}}>{p.parts[k]?'':'＋ '}{k}</button>)}</div>
+ {!current?<p>Choose a component to add it to the scene. Drag to orbit, scroll to zoom.</p>:<>
+ <div className="bar"><h2>{part}</h2>{part!=='Import'&&<button onClick={()=>{const parts={...p.parts};delete parts[part];edit({...p,parts})}}>Remove</button>}</div>
+ {Object.entries(current).map(([k,v])=>{
+ const unit=['roll','pitch','yaw','dihedral','sweep','twist'].includes(k)?'°':k==='thrust'?' kN each':['cone','nose'].includes(k)?'%':['pairs','thickness','scale','taper'].includes(k)?'':' m'
+ if(typeof v==='string'){
+ const items=k==='type'?({Tail:['Classic','T-tail'],Engines:['Turbofan','Turbojet'],Gear:['Extended','Retracted']} as Record<string,string[]>)[part]:[...profiles,...Object.keys(p.profiles)]
+ return <label key={k}>{k}<select value={v} onChange={ev=>change(k,ev.target.value)}>{items.map(n=><option key={n}>{n}</option>)}</select></label>
+ }
+ const [min,max,step=.01]=ranges[k]
+ return <label className="numeric" key={part+k}>{k}{unit}<input type="number" min={min} max={max} step={step} key={v} defaultValue={v} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={ev=>{if(!ev.target.value||!ev.target.validity.valid)ev.target.value=String(v);else if(+ev.target.value!==v)change(k,+ev.target.value)}}/>
+ {k!=='scale'&&<input type="range" min={min} max={max} step={step} value={v} onChange={e=>change(k,+e.target.value)}/>}</label>
+ })}
+ {part==='Wings'&&<><p>Import normalized Selig coordinates (upper surface first). Choose the file name under root or tip.</p><input type="file" accept=".dat,.txt" onChange={async ev=>{const f=ev.target.files?.[0];if(f)try{const coords=dat(await f.text());edit({...p,profiles:{...p.profiles,[f.name]:coords}})}catch(e){error(e)}}}/></>}
+ {part==='Import'&&asset&&m&&<><h3>Mesh inspection</h3><p>{asset.total} triangles · {asset.bad} degenerate<br/>{asset.open} open edges · {asset.non} non-manifold edges</p><p>Scaled local bounds {asset.size.map(x=>(x*m.scale).toPrecision(4)).join(' × ')} m</p>
+ { (Math.max(...asset.size)*m.scale>120||Math.max(...asset.size)*m.scale<.2)&&<strong>Check source units before use.</strong>}
+ <details><summary>{asset.groups.length} meshes</summary>{asset.groups.join(', ')}</details></>}
+ </>}</aside></div>}
+ </>
+}
+createRoot(document.getElementById('root')!).render(<App/>)
