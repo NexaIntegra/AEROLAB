@@ -1,0 +1,7 @@
+project_id = "aerolab"
+[auth]
+site_url = "http://localhost:5173"
+[auth.email]
+enable_confirmations = false
+[functions.aerolab-admin]
+verify_jwt = false

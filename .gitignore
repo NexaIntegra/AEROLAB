@@ -5,3 +5,5 @@ dist/
 __pycache__/
 *.pem
 .DS_Store
+
+!.env.production

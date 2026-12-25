@@ -1,0 +1,39 @@
+name: Verify isolated AEROLAB
+on:
+  push:
+    branches: [aerolab-accounts]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test && npm run build && npm run check
+  accounts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: npm install
+      - run: supabase start -x studio,imgproxy,realtime,logflare,vector,supavisor,inbucket,postgres-meta > /dev/null
+      - run: |
+          supabase functions serve aerolab-admin > /tmp/aero-edge.log 2>&1 &
+          set -a
+          eval "$(supabase status -o env | grep -E '^(ANON_KEY|DB_URL|API_URL)=')"
+          set +a
+          for i in {1..40}; do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API_URL/functions/v1/aerolab-admin")" = 401 ]; then break; fi
+            sleep 2
+          done
+          node tests/accounts.mjs
