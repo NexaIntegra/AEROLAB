@@ -59,7 +59,7 @@ create function aerolab_private.touch() returns trigger language plpgsql set sea
 begin new.updated_at=clock_timestamp();return new;end $$;
 create trigger aero_updated before update on public.aero_projects for each row execute function aerolab_private.touch();
 
-insert into storage.buckets(id,name,public,file_size_limit) values('aerolab-files','aerolab-files',false,80000000);
+insert into storage.buckets(id,name,public,file_size_limit) values('aerolab-files','aerolab-files',false,50000000);
 create policy aero_storage on storage.objects for all to authenticated
  using(bucket_id='aerolab-files' and (storage.foldername(name))[1]=(select auth.uid()::text))
  with check(bucket_id='aerolab-files' and (storage.foldername(name))[1]=(select auth.uid()::text)
@@ -76,21 +76,21 @@ begin
  if not exists(select from aerolab_private.roles r join auth.users u on u.id=r.user_id
   where r.user_id=actor and r.role='admin' and u.email_confirmed_at is not null and u.deleted_at is null)
  then raise insufficient_privilege using message='Administrator required'; end if;
- select secret_id,provider into sid,selected from aerolab_private.settings for update;
+ select secret_id,provider into sid,selected from aerolab_private.settings where singleton for update;
  case operation
  when 'save' then
-  if payload is null or payload !~ '^[!-~]{8,500}$' then raise exception 'Invalid input'; end if;
+  if payload is null or length(payload) not between 8 and 500 or payload !~ '^[!-~]+$' then raise exception 'Invalid input'; end if;
   if sid is null then
    select vault.create_secret(payload) into sid;
-   update aerolab_private.settings set secret_id=sid;
+   update aerolab_private.settings set secret_id=sid where singleton;
   else perform vault.update_secret(sid,payload);end if;
  when 'remove' then
   delete from vault.secrets where id=sid;
-  update aerolab_private.settings set provider='off';
+  update aerolab_private.settings set provider='off' where singleton;
   sid:=null;selected:='off';
  when 'provider' then
-  update aerolab_private.settings set provider=payload;selected:=payload;
- when 'announcement' then update public.aero_settings set announcement=payload;
+  update aerolab_private.settings set provider=payload where singleton;selected:=payload;
+ when 'announcement' then update public.aero_settings set announcement=payload where singleton;
  when 'credential' then
   if sid is null or selected<>'meshy' then raise exception 'Provider unavailable';end if;
   select decrypted_secret into secret_value from vault.decrypted_secrets where id=sid;

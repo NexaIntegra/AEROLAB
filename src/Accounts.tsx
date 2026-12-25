@@ -42,7 +42,7 @@ export function Account({user,recovery=false,done,before}:{user:User|null,recove
  }catch(e){set(String(e))}finally{wait(false)}
  }
  return <article><small>PRIVATE WORKSPACE</small><h2>{mode}</h2>
- {!user&&<p>Sign in for cloud projects. Guest designs stay on this browser. Accounts use shared Supabase sign-in. Password changes affect other apps using this account.</p>}
+ {!user&&<p>Sign in for cloud projects. Guest designs stay on this browser.</p>}
  <form onSubmit={ev=>{ev.preventDefault();submit(ev.currentTarget)}}>
  {mode==='Profile'?<><p>{user?.email}</p><label>Display name<input required maxLength={72} value={name} onChange={e=>rename(e.target.value)}/></label></>:<>
  {!recovery&&<label>Email<input type="email" name="email" autoComplete="email" required/></label>}
