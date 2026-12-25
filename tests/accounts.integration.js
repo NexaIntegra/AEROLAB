@@ -10,7 +10,7 @@ const ok=({error,data})=>{if(error)throw error;return data}
 async function register(){
  const c=client(),credentials={email:crypto.randomUUID()+'@example.com',password:crypto.randomUUID()+'A!'}
  const {user}=ok(await c.auth.signUp({...credentials,options:{data:{role:'admin'}}}))
- ok(await c.from('aero_profiles').insert({id:user.id}))
+ ok(await c.from('aero_profiles').upsert({id:user.id},{ignoreDuplicates:true}))
  return {c,id:user.id,credentials}
 }
 const a=await register(),b=await register()
@@ -18,13 +18,13 @@ const id=crypto.randomUUID(),path=a.id+'/'+id+'/0',bucket='aerolab-files'
 const row={id,name:'Test',owner_id:a.id,description:'v1',config:{parts:{Wings:{span:12}}}}
 ok(await a.c.from('aero_projects').upsert(row))
 ok(await a.c.from('aero_projects').upsert({...row,description:'v2'}))
-ok(await a.c.storage.from(bucket).upload(path,new Blob(['proof'])))
+ok(await a.c.storage.from(bucket).upload(path,new Blob(['proof']),{upsert:true}))
 ok(await a.c.from('aero_files').upsert({project_id:id,owner_id:a.id,slot:0,filename:'demo.obj'}))
 ok(await a.c.auth.signOut())
 assert.equal((await a.c.auth.getSession()).data.session,null)
 const other=client()
 ok(await other.auth.signInWithPassword(a.credentials))
-assert.equal(ok(await other.from('aero_projects').select('*').single()).description,'v2')
+assert.equal(ok(await other.from('aero_projects').select('*,aero_files(slot,filename)').single()).description,'v2')
 assert.equal(await ok(await other.storage.from(bucket).download(path)).text(),'proof')
 for(const t of ['aero_projects','aero_files'])assert.deepEqual(ok(await b.c.from(t).select('*')),[])
 assert.deepEqual(ok(await b.c.from('aero_projects').delete().eq('id',id).select()),[])
